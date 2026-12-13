@@ -286,7 +286,7 @@ let data;try{data={...defaults,...JSON.parse(localStorage.getItem(STORE)||'{}')}
 let cloudReady=false, cloudWriteTimer=null;
 async function cloudSave(){if(!cloudReady)return;try{const r=await fetch('/api/data',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});if(!r.ok)throw new Error('Cloud save failed');}catch(e){toast('Cloud sync unavailable — changes are saved on this device.');}}
 function save(){localStorage.setItem(STORE,JSON.stringify(data));render();clearTimeout(cloudWriteTimer);cloudWriteTimer=setTimeout(cloudSave,350);}
-async function loadCloudData(){try{const r=await fetch('/api/data',{credentials:'same-origin'});if(!r.ok)throw new Error('Cloud data unavailable');const result=await r.json();if(result.data){data={...defaults,...result.data};localStorage.setItem(STORE,JSON.stringify(data));render();}else{cloudReady=true;await cloudSave();}cloudReady=true;toast('Cloud sync connected.');}catch(e){cloudReady=false;toast('Cloud sync is not ready. Local data remains available.');}}function toast(s){let t=$('#toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2300)}
+async function loadCloudData(){try{const r=await fetch('/api/data',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw new Error('Cloud data unavailable ('+r.status+').');const result=await r.json();if(result.data){data={...defaults,...result.data};}else{data=structuredClone(defaults);}localStorage.setItem(STORE,JSON.stringify(data));render();cloudReady=true;if(!result.data)await cloudSave();toast('Cloud sync connected.');return true;}catch(e){cloudReady=false;toast('Cloud sync unavailable. Please check your connection; local changes remain on this device.');return false;}}window.mpsLoadCloudData=loadCloudData;function toast(s){let t=$('#toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2300)}
 function page(p){$$('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+p));$$('#nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===p));let names={overview:'Studio overview',tasks:'Tasks & planner',projects:'Projects',activity:'Activity journal',apps:'Applications',clients:'Clients',calendar:'Calendar',notes:'Studio notes',analytics:'Studio analytics',files:'Files & links',account:'Account & profile',settings:'Settings & backup'};$('#pageTitle').innerHTML=esc(names[p]||p)+'<span>.</span>';window.scrollTo({top:0,behavior:'smooth'});render();}
 $$('#nav button').forEach(b=>b.addEventListener('click',()=>page(b.dataset.page)));$$('[data-go]').forEach(b=>b.addEventListener('click',()=>page(b.dataset.go)));
 function taskRow(t){return `<div class="taskrow"><input type="checkbox" data-check="${t.id}" ${t.done?'checked':''}><div class="tasktext ${t.done?'done':''}"><b>${esc(t.title)}</b><div class="tiny muted">${esc(t.project||'General')} · ${esc(t.due||'No due date')} · ${esc(t.priority)}</div></div><button class="textlink danger" data-del-task="${t.id}">Delete</button></div>`}
@@ -444,6 +444,8 @@ $('#dateLabel').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long
         throw new Error(body.error||'This Google account is not authorised.');
       }
       if(!(await checkSession()))throw new Error('Sign-in was accepted, but the secure session could not be confirmed. Please refresh and try again.');
+      setStatus('Access verified. Syncing your workspace…');
+      if(window.mpsLoadCloudData)await window.mpsLoadCloudData();
       setStatus('Access verified. Opening dashboard…');
       unlock();
     }catch(error){
@@ -461,7 +463,7 @@ $('#dateLabel').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long
   }
 
   (async()=>{
-    if(await checkSession()){unlock();return;}
+    if(await checkSession()){if(window.mpsLoadCloudData)await window.mpsLoadCloudData();unlock();return;}
     setStatus('Loading secure Google sign-in…');
     const started=Date.now();
     const timer=setInterval(()=>{
