@@ -135,7 +135,10 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],tod
 const STORE='mps_dashboard_v1';
 const defaults={account:{name:'Naman Jha',email:'naman778485@gmail.com',phone:'+91 98927 78485',bio:''},tasks:[],projects:[],activities:[],clients:[],notes:[],links:[],apps:[['ChatGPT','https://chatgpt.com','AI'],['Claude','https://claude.ai','C'],['WhatsApp','https://web.whatsapp.com','WA'],['Canva','https://www.canva.com','Ca'],['Google Drive','https://drive.google.com','D'],['YouTube Studio','https://studio.youtube.com','YT'],['Gmail','https://mail.google.com','G'],['Calendar','https://calendar.google.com','Cal'],['MAD PIXEL STUDIO Website','','MP']],};
 let data;try{data={...defaults,...JSON.parse(localStorage.getItem(STORE)||'{}')}}catch{data=structuredClone(defaults)}
-function save(){localStorage.setItem(STORE,JSON.stringify(data));render();}function toast(s){let t=$('#toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2300)}
+let cloudReady=false, cloudWriteTimer=null;
+async function cloudSave(){if(!cloudReady)return;try{const r=await fetch('/api/data',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});if(!r.ok)throw new Error('Cloud save failed');}catch(e){toast('Cloud sync unavailable — changes are saved on this device.');}}
+function save(){localStorage.setItem(STORE,JSON.stringify(data));render();clearTimeout(cloudWriteTimer);cloudWriteTimer=setTimeout(cloudSave,350);}
+async function loadCloudData(){try{const r=await fetch('/api/data',{credentials:'same-origin'});if(!r.ok)throw new Error('Cloud data unavailable');const result=await r.json();if(result.data){data={...defaults,...result.data};localStorage.setItem(STORE,JSON.stringify(data));render();}else{cloudReady=true;await cloudSave();}cloudReady=true;toast('Cloud sync connected.');}catch(e){cloudReady=false;toast('Cloud sync is not ready. Local data remains available.');}}function toast(s){let t=$('#toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2300)}
 function page(p){$$('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+p));$$('#nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===p));let names={overview:'Studio overview',tasks:'Tasks & planner',projects:'Projects',activity:'Activity journal',apps:'Applications',clients:'Clients',calendar:'Calendar',notes:'Studio notes',analytics:'Studio analytics',files:'Files & links',account:'Account & profile',settings:'Settings & backup'};$('#pageTitle').innerHTML=esc(names[p]||p)+'<span>.</span>';window.scrollTo({top:0,behavior:'smooth'});render();}
 $$('#nav button').forEach(b=>b.addEventListener('click',()=>page(b.dataset.page)));$$('[data-go]').forEach(b=>b.addEventListener('click',()=>page(b.dataset.go)));
 function taskRow(t){return `<div class="taskrow"><input type="checkbox" data-check="${t.id}" ${t.done?'checked':''}><div class="tasktext ${t.done?'done':''}"><b>${esc(t.title)}</b><div class="tiny muted">${esc(t.project||'General')} · ${esc(t.due||'No due date')} · ${esc(t.priority)}</div></div><button class="textlink danger" data-del-task="${t.id}">Delete</button></div>`}
@@ -310,6 +313,7 @@ $('#dateLabel').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long
    if(data.authenticated!==true || (data.email||'').toLowerCase()!==email) throw new Error('Account verification failed.');
    sessionStorage.setItem('mps_user_email',email);
    screen.remove();
+   await loadCloudData();
    const label=document.getElementById('mpsHeaderAccountLabel'); if(label) label.textContent=email;
   }catch(e){status.textContent='';showError(e.message+' Dashboard remains locked.');}
  }
